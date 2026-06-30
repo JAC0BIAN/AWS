@@ -21,21 +21,19 @@ W ramach demonstracji praktycznego zastosowania przygotowanego potoku, zaimpleme
 ### 2.1 Krok 1: Akwizycja danych z API
 Proces rozpoczyna się od wysłania zapytania protokołu HTTP (metoda GET) do Weather REST API z uwierzytelnieniem za pomocą nagłówka `Authorization: Bearer <token>`.
 * W przypadku poprawnej odpowiedzi serwera (status 200 OK), surowe dane są bezpośrednio konwertowane do struktury obiektu DataFrame.
-* W sytuacji braku dostępności sieciowej API, błędu autoryzacji tokenu lub innych awarii, system uruchamia procedurę odporności na błędy. Działanie programu nie zostaje przerwane, lecz następuje automatyczne przełączenie na generowanie danych demonstracyjnych za pomocą dedykowanej funkcji `generate_mock_data`. Dane syntetyczne posiadają strukturę identyczną z danymi produkcyjnymi. Zapewnia to pełną testowalność potoku w warunkach izolacji od sieci zewnętrznej.
 
-> **Uwaga techniczna:** Struktura odpowiedzi z produkcyjnego API zakłada zagnieżdżenie danych w słowniku pod kluczem `"records"`. Ekstrakcja właściwej listy pomiarów realizowana jest automatycznie przez funkcję `extract_records()`.
 
 ### 2.2 Krok 2: Utrwalanie danych surowych (warstwa raw)
-Przed uruchomieniem jakichkolwiek transformacji, surowe dane wejściowe są utrwalane w formacie CSV w katalogu `data/raw/`. Integralną częścią tego kroku jest zapis pliku metadanych (`.meta.json`), który rejestruje źródło danych (API lub mock), dokładny czas pobrania oraz wolumen wierszy. Taki podział spełnia rygorystyczne wymogi inżynierii danych dotyczące niezmienności danych wejściowych (immutability), umożliwiając odtworzenie stanu początkowego w przypadku awarii w kolejnych etapach przetwarzania.
+Przed uruchomieniem jakichkolwiek transformacji, surowe dane wejściowe są utrwalane w formacie CSV w katalogu `data/raw/`. Integralną częścią tego kroku jest zapis pliku metadanych (`.meta.json`)zawierającym dokładny czas pobrania oraz wolumen wierszy.
 
 ### 2.3 Krok 3: Inżynieria cech (Feature Engineering)
-Jest to kluczowy etap potoku, w którym z podstawowych serii pomiarowych generowane są zaawansowane zmienne prognostyczne:
+Jest to kluczowy etap potoku, w którym z podstawowych serii pomiarowych generowane są zmienne prognostyczne:
 * **Cechy czasowe:** Ekstrakcja godziny doby oraz dnia tygodnia w celu umożliwienia modelowi wychwycenia naturalnych cykli dobowych i tygodniowych w zjawiskach atmosferycznych.
 * **Cechy opóźnione (Lag Features):** Przesunięcia czasowe wartości temperatury, wilgotności, ciśnienia oraz prędkości wiatru o odpowiednio 1, 2 oraz 3 godziny wstecz. Pozwala to modelowi na analizę trajektorii zmian w najbliższej przeszłości.
 * **Cechy kroczące (Rolling Features):** Agregacje statystyczne realizowane w oknie czasowym, w tym: średnia temperatura z ostatnich 6 godzin, maksymalny opad z 12 godzin oraz trend ciśnienia z 3 godzin. Zapewnia to uśrednione, makroskopowe spojrzenie na dynamikę zmian atmosferycznych.
-* **Transformacja cykliczna kierunku wiatru:** Kierunek wiatru podawany jest pierwotnie w stopniach (0° - 360°). Z uwagi na to, że wartości 359° oraz 1° są geometrycznie bliskie (kierunek północny), ale numerycznie odległe, zastosowano dekompozycję trygonometryczną. Wartość kątowa rozkładana jest na dwie składowe: sin(α) oraz cos(α), co stanowi standard podejścia inżynieryjnego przy kodowaniu zmiennych cyklicznych.
+* **Transformacja cykliczna kierunku wiatru:** Kierunek wiatru podawany jest pierwotnie w stopniach (0° - 360°). Z uwagi na to, że wartości 359° oraz 1° są geometrycznie bliskie (kierunek północny), ale numerycznie odległe, zastosowano dekompozycję trygonometryczną. Wartość kątowa rozkładana jest na dwie składowe: sin(α) oraz cos(α).
 
-> **Zapobieganie wyciekowi danych (Data Leakage):** Wszystkie cechy bazujące na historii (zarówno lag, jak i rolling) są obliczane z obligatoryjnym przesunięciem `.shift(1)` przed wykonaniem operacji agregacji. Gwarantuje to, że wektor cech dla chwili t nie zawiera żadnych informacji z punktu t ani z przyszłości. Zapobiega to sztucznemu zawyżeniu zdolności predykcyjnych modelu podczas fazy treningu.
+> **Zapobieganie wyciekowi danych (Data Leakage):** Wszystkie cechy bazujące na historii (zarówno lag, jak i rolling) są obliczane z przesunięciem `.shift(1)` przed wykonaniem operacji agregacji. Gwarantuje to, że wektor cech dla chwili t nie zawiera żadnych informacji z punktu t ani z przyszłości. Zapobiega to sztucznemu zawyżeniu zdolności predykcyjnych modelu podczas fazy treningu.
 
 ### 2.4 Krok 4: Kontrola jakości cech (Feature Quality Control)
 Po zakończeniu fazy generowania zmiennych, dane poddawane są automatycznej walidacji jakościowej pod kątem:
@@ -79,7 +77,6 @@ Prezentowane poniżej wskaźniki odzwierciedlają jeden konkretny, referencyjny 
 | **Błąd MAE** | ~4,6°C |
 | **Błąd RMSE** | ~5,5°C |
 
-> **Interpretacja wyników:** Uzyskanie błędu MAE na poziomie poniżej 5°C dla niestrojonego modelu bazowego (w oparciu o ograniczoną próbę danych z pojedynczej stacji) należy uznać za rezultat satysfakcjonujący. Potwierdza to hipotezę, że potok inżynierii cech poprawnie ekstrahuje sygnał z danych historycznych. Wynik ten stanowi solidny punkt wyjścia do dalszych optymalizacji hiperparametrycznych.
 
 ---
 
